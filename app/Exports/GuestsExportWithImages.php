@@ -58,10 +58,14 @@ class GuestsExportWithImages
             $sheet->setCellValue('H' . $rowNumber, $guest->keperluan);
 
             // Menambahkan gambar jika tersedia
-            if ($guest->photo && file_exists(public_path($guest->photo))) {
+            $photoPath = $guest->photo && str_starts_with($guest->photo, 'private/')
+                ? storage_path('app/' . $guest->photo)
+                : public_path($guest->photo ?? '');
+
+            if ($photoPath && is_file($photoPath)) {
                 $drawing = new Drawing();
                 $drawing->setName('Guest Photo');
-                $drawing->setPath(public_path($guest->photo));
+                $drawing->setPath($photoPath);
                 $drawing->setHeight(40); // Atur tinggi gambar
                 $drawing->setCoordinates('B' . $rowNumber);
                 $drawing->setWorksheet($sheet);
