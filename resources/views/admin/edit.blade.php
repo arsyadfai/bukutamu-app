@@ -102,7 +102,11 @@
                         <label for="photo"></label>
                         <input type="file" name="photo" id="photo" class="form-control">
                         @if($guest->photo)
-                            <img src="{{ asset($guest->photo) }}" alt="Guest Photo" width="100" class="mt-2">
+                            @if(str_starts_with($guest->photo, 'private/'))
+                                <img src="{{ route('guest.photos', basename($guest->photo)) }}" alt="Guest Photo" width="100" class="mt-2">
+                            @else
+                                <img src="{{ asset($guest->photo) }}" alt="Guest Photo" width="100" class="mt-2">
+                            @endif
                         @endif
                     </div>
 
