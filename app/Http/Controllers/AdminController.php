@@ -158,46 +158,58 @@ class AdminController extends Controller
     }
     
     public function update(Request $request, $id)
-{
-    // Validasi data tamu
-    $request->validate([
-        'name' => 'required|string|max:255',
-        'alamat' => 'required|string|max:255',
-        'nope' => 'required|string|max:15',
-        'jenis_kelamin' => 'required|string',
-        'bertemu' => 'required|string',
-        'keperluan' => 'required|string',
-        'photo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048', // Validasi gambar
-    ]);
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'alamat' => 'required|string|max:255',
+            'nope' => 'required|string|max:30',
+            'jenis_kelamin' => 'required|in:Laki-laki,Perempuan',
+            'bertemu' => 'required|string|max:255',
+            'keperluan' => 'required|string|max:1000',
+            'photo' => 'nullable|image|mimes:jpg,jpeg|max:2048',
+        ]);
 
-    $guest = GuestBook::findOrFail($id);
-    $guest->name = $request->input('name');
-    $guest->alamat = $request->input('alamat');
-    $guest->nope = $request->input('nope');
-    $guest->jenis_kelamin = $request->input('jenis_kelamin');
-    $guest->bertemu = $request->input('bertemu');
-    $guest->keperluan = $request->input('keperluan');
+        $guest = GuestBook::findOrFail($id);
+        $guest->name = $validated['name'];
+        $guest->alamat = $validated['alamat'];
+        $guest->nope = $validated['nope'];
+        $guest->jenis_kelamin = $validated['jenis_kelamin'];
+        $guest->bertemu = $validated['bertemu'];
+        $guest->keperluan = $validated['keperluan'];
 
-    // Cek apakah ada foto yang diunggah
-    if ($request->hasFile('photo')) {
-        // Replace the old photo only after the new upload has been stored successfully.
-        $photoPath = $request->file('photo')->store('private/guest_photos', 'local');
-        if ($guest->photo && str_starts_with($guest->photo, 'private/')) {
-            $oldPath = storage_path('app/' . $guest->photo);
-            if (is_file($oldPath)) {
-                unlink($oldPath);
+        $newPhotoPath = null;
+        if ($request->hasFile('photo')) {
+            $newPhotoName = (string) \\Illuminate\\Support\\Str::uuid() . '.jpg';
+            $newPhotoPath = $request->file('photo')->storeAs('private/guest_photos', $newPhotoName, 'local');
+
+            if ($newPhotoPath === false) {
+                return back()->withErrors(['photo' => 'Foto gagal disimpan.'])->withInput();
             }
-        } elseif ($guest->photo && is_file(public_path($guest->photo))) {
-            unlink(public_path($guest->photo));
+
+            $guest->photo = $newPhotoPath;
         }
-        $guest->photo = $photoPath;
+
+        try {
+            $guest->save();
+        } catch (\\Throwable $exception) {
+            if ($newPhotoPath) {
+                \\Illuminate\\Support\\Facades\\Storage::disk('local')->delete($newPhotoPath);
+            }
+            throw $exception;
+        }
+
+        // Remove the old image only after the database update succeeds.
+        if ($newPhotoPath && $guest->getOriginal('photo') !== $newPhotoPath) {
+            $oldPhotoPath = $guest->getOriginal('photo');
+            if ($oldPhotoPath && str_starts_with($oldPhotoPath, 'private/')) {
+                \\Illuminate\\Support\\Facades\\Storage::disk('local')->delete($oldPhotoPath);
+            } elseif ($oldPhotoPath && is_file(public_path($oldPhotoPath))) {
+                @unlink(public_path($oldPhotoPath));
+            }
+        }
+
+        return redirect()->route('admin.index')->with('success', 'Data tamu berhasil diperbarui.');
     }
-
-    $guest->save();
-
-    return redirect()->route('admin.index')->with('success', 'Data tamu berhasil diperbarui.');
-}
-    
 
     public function settings()
     {
