@@ -4,22 +4,35 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 class UsersTableSeeder extends Seeder
 {
     /**
-     * Run the database seeds.
-     *
-     * @return void
+     * Create an initial administrator only when explicit credentials are
+     * supplied through the deployment environment. Never seed a known password.
      */
     public function run()
     {
-        DB::table('users')->insert([
-            'name' => 'Admin User',
-            'email' => 'arfaizun62@gmail.com',
-            'password' => bcrypt('password'), // Ganti 'password' sesuai keinginan
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        $email = env('ADMIN_EMAIL');
+        $password = env('ADMIN_PASSWORD');
+
+        if (!$email || !$password) {
+            return;
+        }
+
+        if (strlen($password) < 12 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new \RuntimeException('ADMIN_EMAIL must be valid and ADMIN_PASSWORD must contain at least 12 characters.');
+        }
+
+        DB::table('users')->updateOrInsert(
+            ['email' => $email],
+            [
+                'name' => 'Administrator',
+                'password' => Hash::make($password),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
+        );
     }
 }
