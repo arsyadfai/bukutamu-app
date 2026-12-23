@@ -52,7 +52,9 @@
                 <tr>
                     <td>{{ $guest->id }}</td>
                     <td>
-                        @if($guest->photo && file_exists(public_path($guest->photo)))
+                        @if($guest->photo && str_starts_with($guest->photo, 'private/') && file_exists(storage_path('app/' . $guest->photo)))
+                            <img src="{{ storage_path('app/' . $guest->photo) }}" alt="Foto {{ $guest->name }}">
+                        @elseif($guest->photo && file_exists(public_path($guest->photo)))
                             <img src="{{ public_path($guest->photo) }}" alt="Foto {{ $guest->name }}">
                         @else
                             <span>Tidak Ada Foto</span>
