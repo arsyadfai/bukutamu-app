@@ -51,8 +51,20 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings', [AdminController::class, 'updateSettings'])->name('updateSettings');
     });
 
+    // Guest photos are served only to authenticated users.
+    Route::get('/guest-photos/{filename}', function ($filename) {
+        abort_unless(preg_match('/^[A-Za-z0-9-]+\\.jpg$/', $filename), 404);
+        $path = storage_path('app/private/guest_photos/' . $filename);
+        abort_unless(is_file($path), 404);
+
+        return response()->file($path, [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    })->name('guest.photos');
+
     // This endpoint returns guest information and is intentionally authenticated.
-    Route::get('/get-guest-by-phone', [GuestBookController::class, 'getGuestByPhone']);
+    Route::get('/get-guest-by-phone', [GuestBookController::class, 'getGuestByPhone]);
 });
 
 Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login')->middleware('guest');
