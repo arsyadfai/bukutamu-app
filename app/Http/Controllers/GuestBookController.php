@@ -42,7 +42,7 @@ class GuestBookController extends Controller
             'asal_instansi' => 'required|string|max:255',
             'keperluan' => 'required|string|max:1000',
             'bertemu' => 'required|string|max:255',
-            'photo' => ['required', 'string', 'max:3000000', 'regex:/^data:image\\/jpeg;base64,/'],
+            'photo' => ['required', 'string', 'max:3000000', 'regex:/^data:image\/jpeg;base64,/'],
         ]);
 
         $encodedImage = substr($validated['photo'], strlen('data:image/jpeg;base64,'));
@@ -56,13 +56,13 @@ class GuestBookController extends Controller
             return back()->withErrors(['photo' => 'Format foto harus JPEG yang valid.'])->withInput();
         }
 
-        $imageName = (string) \\Illuminate\\Support\\Str::uuid() . '.jpg';
+        $imageName = (string) \Illuminate\Support\Str::uuid() . '.jpg';
         $directory = storage_path('app/private/guest_photos');
         if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
-            throw new \\RuntimeException('Unable to create private guest photo directory.');
+            throw new \RuntimeException('Unable to create private guest photo directory.');
         }
         if (file_put_contents($directory . DIRECTORY_SEPARATOR . $imageName, $image, LOCK_EX) === false) {
-            throw new \\RuntimeException('Unable to store guest photo.');
+            throw new \RuntimeException('Unable to store guest photo.');
         }
 
         try {
@@ -76,7 +76,7 @@ class GuestBookController extends Controller
                 'bertemu' => $validated['bertemu'],
                 'photo' => 'private/guest_photos/' . $imageName,
             ]);
-        } catch (\\Throwable $exception) {
+        } catch (\Throwable $exception) {
             @unlink($directory . DIRECTORY_SEPARATOR . $imageName);
             throw $exception;
         }
