@@ -12,108 +12,74 @@ use Carbon\Carbon;
 class AdminController extends Controller
 {
     public function index(Request $request)
-{
-    // Dapatkan tanggal saat ini
-    $now = Carbon::now();
-    
-    // Inisialisasi variabel untuk pencarian dan statistik tamu
-    $search = $request->input('search');
-    $totalCount = GuestBook::count();
-    $maleCount = GuestBook::where('jenis_kelamin', 'Laki-laki')->count();
-    $femaleCount = GuestBook::where('jenis_kelamin', 'Perempuan')->count();
+    {
+        $now = Carbon::now();
+        $search = trim((string) $request->input('search', ''));
 
-    // Tentukan tanggal mulai bulan ini dan akhir bulan ini
-    $startOfMonth = $now->copy()->startOfMonth();
-    $endOfMonth = $now->copy()->endOfMonth();
-    // Hitung jumlah minggu dalam bulan ini
-$weeksInMonth = $startOfMonth->diffInWeeks($endOfMonth) + 1; // +1 untuk menghitung minggu pertama
+        $totalCount = GuestBook::count();
+        $maleCount = GuestBook::where('jenis_kelamin', 'Laki-laki')->count();
+        $femaleCount = GuestBook::where('jenis_kelamin', 'Perempuan')->count();
 
-echo "Jumlah minggu dalam bulan ini: " . $weeksInMonth;
+        [$weeklyLabels, $weeklyData, $monthlyStats, $months] = $this->buildVisitStats($now);
 
-    // Tentukan minggu pertama bulan ini (dimulai dari hari Minggu)
-    $currentWeekStart = $startOfMonth->copy()->startOfWeek(Carbon::SUNDAY);
-
-    // Inisialisasi array untuk menampung data statistik mingguan
-    $weeklyStats = [];
-    $weekNumber = 1;
-
-    // Loop untuk menghitung statistik per minggu
-    while ($currentWeekStart->lte($endOfMonth)) {
-        // Tentukan akhir minggu yang berlaku
-        $currentWeekEnd = $currentWeekStart->copy()->endOfWeek(Carbon::SUNDAY);
-
-        // Sesuaikan agar akhir minggu tidak melewati akhir bulan
-        if ($currentWeekEnd->gt($endOfMonth)) {
-            $currentWeekEnd = $endOfMonth;
+        $guestQuery = GuestBook::query();
+        if ($search !== '') {
+            $guestQuery->where(function ($query) use ($search) {
+                $query->where('name', 'like', "%{$search}%")
+                    ->orWhere('alamat', 'like', "%{$search}%")
+                    ->orWhere('keperluan', 'like', "%{$search}%");
+            });
         }
 
-        // Hitung jumlah kunjungan pada minggu ini
-        $weeklyCount = GuestBook::whereBetween('created_at', [$currentWeekStart->startOfDay(), $currentWeekEnd->endOfDay()])->count();
+        $guests = (clone $guestQuery)->latest()->get();
+        $todayGuests = (clone $guestQuery)->whereDate('created_at', $now->toDateString())->latest()->get();
 
-        // Simpan statistik mingguan
-        $weeklyStats[] = $weeklyCount;
+        return response()
+            ->view('admin.admin', compact('weeklyLabels', 'weeklyData', 'totalCount', 'maleCount', 'femaleCount', 'monthlyStats', 'months', 'guests', 'todayGuests'))
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->header('Pragma', 'no-cache')
+            ->header('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
+    }
 
-        // Pindah ke minggu berikutnya
-        $currentWeekStart = $currentWeekEnd->copy()->addDay();
-        $weekNumber++;
+    private function buildVisitStats(Carbon $now): array
+    {
+        $monthStart = $now->copy()->startOfMonth();
+        $monthEnd = $now->copy()->endOfMonth();
+        $weekStart = $monthStart->copy()->startOfWeek(Carbon::SUNDAY);
 
-        // Jika sudah melebihi 4 minggu, hentikan
-        if ($weekNumber > 5) {
-            break;
+        $weeklyLabels = [];
+        $weeklyData = [];
+        $weekNumber = 1;
+
+        while ($weekStart->lte($monthEnd)) {
+            $weekEnd = $weekStart->copy()->endOfWeek(Carbon::SATURDAY);
+            if ($weekEnd->gt($monthEnd)) {
+                $weekEnd = $monthEnd->copy();
+            }
+
+            $rangeStart = $weekStart->copy()->max($monthStart)->startOfDay();
+            $rangeEnd = $weekEnd->copy()->endOfDay();
+
+            $weeklyLabels[] = 'Minggu ' . $weekNumber;
+            $weeklyData[] = GuestBook::whereBetween('created_at', [$rangeStart, $rangeEnd])->count();
+
+            $weekStart = $weekEnd->copy()->addDay()->startOfDay();
+            $weekNumber++;
         }
-    }
 
-    // Memastikan jika minggu pertama dimulai dari tanggal 1 bulan ini
-    $shiftedStats = [];
-    if (count($weeklyStats) > 1) {
-        // Geser data mingguan untuk memastikan minggu pertama sesuai
-        for ($i = 1; $i < count($weeklyStats); $i++) {
-            $shiftedStats[$i] = $weeklyStats[$i];
+        $monthlyStats = [];
+        $months = [];
+        for ($offset = 5; $offset >= 0; $offset--) {
+            $period = $now->copy()->subMonthsNoOverflow($offset);
+            $start = $period->copy()->startOfMonth();
+            $end = $period->copy()->endOfMonth();
+
+            $monthlyStats[] = GuestBook::whereBetween('created_at', [$start, $end])->count();
+            $months[] = $start->format('F Y');
         }
-    } else {
-        // Jika hanya ada 1 minggu, tetap tampilkan
-        $shiftedStats[1] = $weeklyStats[0];
+
+        return [$weeklyLabels, $weeklyData, $monthlyStats, $months];
     }
-
-    // Menyusun label Minggu untuk chart (gunakan Minggu 1, Minggu 2, dst)
-    $weeklyLabels = [];
-    foreach (array_keys($shiftedStats) as $weekIndex) {
-        $weeklyLabels[] = "Minggu " . $weekIndex;
-    }
-
-    // Ambil data statistik minggu yang telah digeser
-    $weeklyData = array_values($shiftedStats); // [15, 20, 12, 18, ...]
-
-    // Mengambil data bulanan untuk 6 bulan terakhir
-    $monthlyStats = [];
-    $months = [];
-    for ($i = 0; $i < 6; $i++) {
-        $startOfMonth = $now->copy()->subMonths($i)->startOfMonth();
-        $endOfMonth = $now->copy()->subMonths($i)->endOfMonth();
-        $monthlyStats[] = GuestBook::whereBetween('created_at', [$startOfMonth, $endOfMonth])->count();
-        $months[] = $startOfMonth->format('F Y');
-    }
-    $monthlyStats = array_reverse($monthlyStats);
-    $months = array_reverse($months);
-
-    // Filter pencarian tamu berdasarkan input dari form
-    $guests = GuestBook::query();
-    if ($search) {
-        $guests = $guests->where('name', 'like', "%{$search}%")
-            ->orWhere('alamat', 'like', "%{$search}%")
-            ->orWhere('keperluan', 'like', "%{$search}%");
-    }
-
-    $today = $now->toDateString();
-    $todayGuests = $guests->whereDate('created_at', $today)->get();
-    $guests = $guests->get();
-
-    return response()
-        ->view('admin.admin', compact('weeklyLabels', 'weeklyData', 'totalCount', 'maleCount', 'femaleCount', 'monthlyStats', 'months', 'guests', 'todayGuests'))
-        ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
-        ->header('Pragma', 'no-cache')
-        ->header('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
-}
 
     public function showMaleGuests(Request $request)
     {
@@ -143,94 +109,18 @@ echo "Jumlah minggu dalam bulan ini: " . $weeksInMonth;
     public function showMonthlyStatistics()
     {
         $now = Carbon::now();
-    
-        // Tentukan tanggal mulai bulan ini dan akhir bulan ini
-    $startOfMonth = $now->copy()->startOfMonth();
-    $endOfMonth = $now->copy()->endOfMonth();
-    // Hitung jumlah minggu dalam bulan ini
-$weeksInMonth = $startOfMonth->diffInWeeks($endOfMonth) + 1; // +1 untuk menghitung minggu pertama
+        [$weeklyLabels, $weeklyData, $monthlyStats, $months] = $this->buildVisitStats($now);
 
-echo "Jumlah minggu dalam bulan ini: " . $weeksInMonth;
-
-    // Tentukan minggu pertama bulan ini (dimulai dari hari Minggu)
-    $currentWeekStart = $startOfMonth->copy()->startOfWeek(Carbon::SUNDAY);
-
-    // Inisialisasi array untuk menampung data statistik mingguan
-    $weeklyStats = [];
-    $weekNumber = 1;
-
-    // Loop untuk menghitung statistik per minggu
-    while ($currentWeekStart->lte($endOfMonth)) {
-        // Tentukan akhir minggu yang berlaku
-        $currentWeekEnd = $currentWeekStart->copy()->endOfWeek(Carbon::SUNDAY);
-
-        // Sesuaikan agar akhir minggu tidak melewati akhir bulan
-        if ($currentWeekEnd->gt($endOfMonth)) {
-            $currentWeekEnd = $endOfMonth;
-        }
-
-        // Hitung jumlah kunjungan pada minggu ini
-        $weeklyCount = GuestBook::whereBetween('created_at', [$currentWeekStart->startOfDay(), $currentWeekEnd->endOfDay()])->count();
-
-        // Simpan statistik mingguan
-        $weeklyStats[] = $weeklyCount;
-
-        // Pindah ke minggu berikutnya
-        $currentWeekStart = $currentWeekEnd->copy()->addDay();
-        $weekNumber++;
-
-        // Jika sudah melebihi 4 minggu, hentikan
-        if ($weekNumber > 5) {
-            break;
-        }
-    }
-
-    // Memastikan jika minggu pertama dimulai dari tanggal 1 bulan ini
-    $shiftedStats = [];
-    if (count($weeklyStats) > 1) {
-        // Geser data mingguan untuk memastikan minggu pertama sesuai
-        for ($i = 1; $i < count($weeklyStats); $i++) {
-            $shiftedStats[$i] = $weeklyStats[$i];
-        }
-    } else {
-        // Jika hanya ada 1 minggu, tetap tampilkan
-        $shiftedStats[1] = $weeklyStats[0];
-    }
-
-    // Menyusun label Minggu untuk chart (gunakan Minggu 1, Minggu 2, dst)
-    $weeklyLabels = [];
-    foreach (array_keys($shiftedStats) as $weekIndex) {
-        $weeklyLabels[] = "Minggu " . $weekIndex;
-    }
-
-    // Ambil data statistik minggu yang telah digeser
-    $weeklyData = array_values($shiftedStats); // [15, 20, 12, 18, ...]
-
-    // Mengambil data bulanan untuk 6 bulan terakhir
-    $monthlyStats = [];
-    $months = [];
-    for ($i = 0; $i < 6; $i++) {
-        $startOfMonth = $now->copy()->subMonths($i)->startOfMonth();
-        $endOfMonth = $now->copy()->subMonths($i)->endOfMonth();
-        $monthlyStats[] = GuestBook::whereBetween('created_at', [$startOfMonth, $endOfMonth])->count();
-        $months[] = $startOfMonth->format('F Y');
-    }
-    $monthlyStats = array_reverse($monthlyStats);
-    $months = array_reverse($months);
-
-        // Menghitung jumlah tamu pria dan wanita, serta total
         $maleCount = GuestBook::where('jenis_kelamin', 'Laki-laki')->count();
         $femaleCount = GuestBook::where('jenis_kelamin', 'Perempuan')->count();
         $totalCount = GuestBook::count();
-    
-        // Kirim semua data relevan ke tampilan
+
         return response()
             ->view('admin.statistics', compact('weeklyLabels', 'weeklyData', 'totalCount', 'maleCount', 'femaleCount', 'monthlyStats', 'months'))
             ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
             ->header('Pragma', 'no-cache')
             ->header('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
     }
-    
 
     public function destroy($id)
     {
@@ -275,7 +165,7 @@ echo "Jumlah minggu dalam bulan ini: " . $weeksInMonth;
         'photo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048', // Validasi gambar
     ]);
 
-    $guest = GuestBook::find($id);
+    $guest = GuestBook::findOrFail($id);
     $guest->name = $request->input('name');
     $guest->alamat = $request->input('alamat');
     $guest->nope = $request->input('nope');
