@@ -92,7 +92,7 @@
         </thead>
         <tbody id="guestTableBody">
             <!-- Isi tabel akan ditampilkan di sini -->
-            @foreach($guests as $index => $guest)
+            @foreach($todayGuests as $index => $guest)
                 <tr>
                     <td>{{ $index + 1 }}</td>
                     <td>
