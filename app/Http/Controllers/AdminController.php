@@ -127,8 +127,13 @@ class AdminController extends Controller
         $guest = GuestBook::find($id);
 
         if ($guest) {
-            // Hapus foto jika ada
-            if (file_exists(public_path($guest->photo))) {
+            // Remove either a private photo uploaded by the current flow or a legacy public photo.
+            if ($guest->photo && str_starts_with($guest->photo, 'private/')) {
+                $photoPath = storage_path('app/' . $guest->photo);
+                if (is_file($photoPath)) {
+                    unlink($photoPath);
+                }
+            } elseif ($guest->photo && is_file(public_path($guest->photo))) {
                 unlink(public_path($guest->photo));
             }
 
@@ -175,14 +180,17 @@ class AdminController extends Controller
 
     // Cek apakah ada foto yang diunggah
     if ($request->hasFile('photo')) {
-        // Hapus foto lama jika ada
-        if ($guest->photo && file_exists(public_path($guest->photo))) {
-            unlink(public_path($guest->photo));  // Menghapus foto lama
+        // Replace the old photo only after the new upload has been stored successfully.
+        $photoPath = $request->file('photo')->store('private/guest_photos', 'local');
+        if ($guest->photo && str_starts_with($guest->photo, 'private/')) {
+            $oldPath = storage_path('app/' . $guest->photo);
+            if (is_file($oldPath)) {
+                unlink($oldPath);
+            }
+        } elseif ($guest->photo && is_file(public_path($guest->photo))) {
+            unlink(public_path($guest->photo));
         }
-
-        // Simpan foto baru
-        $photoPath = $request->file('photo')->store('photos', 'public'); // Menyimpan foto di folder 'photos'
-        $guest->photo = 'storage/' . $photoPath; // Menyimpan path foto
+        $guest->photo = $photoPath;
     }
 
     $guest->save();
