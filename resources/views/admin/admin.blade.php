@@ -92,11 +92,13 @@
         </thead>
         <tbody id="guestTableBody">
             <!-- Isi tabel akan ditampilkan di sini -->
-            @foreach($guests as $index => $guest)
+            @foreach($todayGuests as $index => $guest)
                 <tr>
                     <td>{{ $index + 1 }}</td>
                     <td>
-                        @if($guest->photo && file_exists(public_path($guest->photo)))
+                        @if($guest->photo && str_starts_with($guest->photo, 'private/'))
+                            <img src="{{ route('guest.photos', basename($guest->photo)) }}" alt="Foto {{ $guest->name }}" width="80">
+                        @elseif($guest->photo && file_exists(public_path($guest->photo)))
                             <img src="{{ asset($guest->photo) }}" alt="Foto {{ $guest->name }}" width="80">
                         @else
                             <img src="{{ asset('path_to_placeholder_image.jpg') }}" alt="Foto Tidak Tersedia" width="80">

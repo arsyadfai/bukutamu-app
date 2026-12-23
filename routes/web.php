@@ -7,10 +7,9 @@ use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AdminReportController;
 
 Route::get('/home', function () {
-    return redirect('/'); // Redirect ke / (halaman utama)
+    return redirect('/');
 })->name('home');
 
-// Route utama untuk halaman home
 Route::get('/', function () {
     return response()
         ->view('home')
@@ -19,50 +18,56 @@ Route::get('/', function () {
         ->header('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
 })->name('home.page');
 
-// Route untuk halaman About
 Route::get('/about', function () {
     return view('about');
 })->name('about');
 
-// Route untuk halaman Contact
 Route::get('/contact', function () {
     return view('contact');
 })->name('contact');
 
-// Route untuk tamu, dilindungi middleware auth agar hanya yang sudah login yang bisa mengakses
-Route::get('/guestbook', [GuestBookController::class, 'index'])->name('guestbook.index')->middleware('auth');
-Route::post('/guestbook', [GuestBookController::class, 'store'])->name('guestbook.store')->middleware('auth');
+// Authenticated guest-book operations.
+Route::middleware('auth')->group(function () {
+    Route::get('/guestbook', [GuestBookController::class, 'index'])->name('guestbook.index');
+    Route::post('/guestbook', [GuestBookController::class, 'store'])->name('guestbook.store');
 
-// Route untuk login
+    Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+
+    // All administration pages, mutations, settings, and reports require login.
+    Route::prefix('admin')->name('admin.')->group(function () {
+        Route::get('/', [AdminController::class, 'index'])->name('index');
+        Route::delete('/{id}', [AdminController::class, 'destroy'])->name('destroy');
+        Route::get('/{id}/edit', [AdminController::class, 'edit'])->name('edit');
+        Route::put('/{id}', [AdminController::class, 'update'])->name('update');
+
+        Route::get('/reports', [AdminReportController::class, 'index'])->name('reports');
+        Route::post('/reports/export', [AdminReportController::class, 'export'])->name('reports.export');
+
+        Route::get('/reports/male', [AdminController::class, 'showMaleGuests'])->name('male');
+        Route::get('/reports/female', [AdminController::class, 'showFemaleGuests'])->name('female');
+
+        Route::get('/statistics', [AdminController::class, 'showMonthlyStatistics'])->name('statistics');
+        Route::get('/settings', [AdminController::class, 'settings'])->name('settings');
+        Route::post('/settings', [AdminController::class, 'updateSettings'])->name('updateSettings');
+    });
+
+    // Guest photos are served only to authenticated users.
+    Route::get('/guest-photos/{filename}', function ($filename) {
+        abort_unless(preg_match('/^[A-Za-z0-9-]+\\.jpg$/', $filename), 404);
+        $path = storage_path('app/private/guest_photos/' . $filename);
+        abort_unless(is_file($path), 404);
+
+        return response()->file($path, [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    })->name('guest.photos');
+
+    // This endpoint returns guest information and is intentionally authenticated.
+    Route::get('/get-guest-by-phone', [GuestBookController::class, 'getGuestByPhone]);
+});
+
 Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login')->middleware('guest');
 Route::post('/login', [LoginController::class, 'login'])->name('login.submit')->middleware('guest');
 
-// Route untuk logout
-Route::post('/logout', [LoginController::class, 'logout'])->name('logout'); 
-
-// Rute untuk dashboard admin
-Route::get('/admin', [AdminController::class, 'index'])->name('admin.index');
-Route::delete('/admin/{id}', [AdminController::class, 'destroy'])->name('admin.destroy');
-Route::get('/admin/{id}/edit', [AdminController::class, 'edit'])->name('admin.edit');
-Route::put('/admin/{id}', [AdminController::class, 'update'])->name('admin.update');
-
-// Rute untuk laporan admin
-Route::get('/admin/reports', [AdminReportController::class, 'index'])->name('admin.reports');
-Route::post('/admin/reports/export', [AdminReportController::class, 'export'])->name('admin.reports.export');
-
-// Rute untuk laporan berdasarkan jenis kelamin
-Route::get('/admin/reports/male', [AdminController::class, 'showMaleGuests'])->name('admin.male');
-Route::get('/admin/reports/female', [AdminController::class, 'showFemaleGuests'])->name('admin.female');
-
-// Rute untuk statistik
-Route::get('/admin/statistics', [AdminController::class, 'showMonthlyStatistics'])->name('admin.statistics');
-
-Route::get('/get-guest-by-phone', [GuestBookController::class, 'getGuestByPhone']);
-
-
-// Rute untuk menampilkan halaman pengaturan
-Route::get('/admin/settings', [AdminController::class, 'settings'])->name('admin.settings');
-// Rute untuk memperbarui username dan kata sandi
-Route::post('/admin/settings', [AdminController::class, 'updateSettings'])->name('admin.updateSettings');
-
-Route::post('/detect-face', [GuestBookController::class, 'detectFace'])->name('detect.face');
+// Face detection is not registered until a corresponding controller action exists.

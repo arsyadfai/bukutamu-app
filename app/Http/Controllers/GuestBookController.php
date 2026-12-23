@@ -34,36 +34,52 @@ class GuestBookController extends Controller
 
     public function store(Request $request)
     {
-        // Validasi input form
-        $request->validate([
-            'name' => 'required',
-            'nope' => 'required',
-            'jenis_kelamin' => 'required',
-            'alamat' => 'required',
-            'asal_instansi' => 'required',
-            'keperluan' => 'required',
-            'bertemu' => 'required',
-            'photo' => 'required',
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'nope' => 'required|string|max:30',
+            'jenis_kelamin' => 'required|in:Laki-laki,Perempuan',
+            'alamat' => 'required|string|max:1000',
+            'asal_instansi' => 'required|string|max:255',
+            'keperluan' => 'required|string|max:1000',
+            'bertemu' => 'required|string|max:255',
+            'photo' => ['required', 'string', 'max:3000000', 'regex:/^data:image\/jpeg;base64,/'],
         ]);
 
-        // Proses gambar
-        $image = $request->photo; // Data base64 dari input tersembunyi
-        $image = str_replace('data:image/jpeg;base64,', '', $image);
-        $image = str_replace(' ', '+', $image);
-        $imageName = 'guest_' . time() . '.jpg'; // Nama file yang unik
-        \File::put(public_path('/uploads/guest_photos/') . $imageName, base64_decode($image));
+        $encodedImage = substr($validated['photo'], strlen('data:image/jpeg;base64,'));
+        $image = base64_decode($encodedImage, true);
+        if ($image === false || strlen($image) > 2 * 1024 * 1024) {
+            return back()->withErrors(['photo' => 'Foto tidak valid atau melebihi 2 MB.'])->withInput();
+        }
 
-        // Simpan informasi tamu beserta path foto ke dalam database
-        GuestBook::create([
-            'name' => $request->name,
-            'nope' => $request->nope,
-            'jenis_kelamin' => $request->jenis_kelamin, // Tambahkan jenis kelamin
-            'alamat' => $request->alamat, // Tambahkan alamat
-            'asal_instansi' => $request->asal_instansi,
-            'keperluan' => $request->keperluan,
-            'bertemu' => $request->bertemu,
-            'photo' => '/uploads/guest_photos/' . $imageName, // Simpan path file foto di database
-        ]);
+        $imageInfo = @getimagesizefromstring($image);
+        if ($imageInfo === false || ($imageInfo['mime'] ?? null) !== 'image/jpeg') {
+            return back()->withErrors(['photo' => 'Format foto harus JPEG yang valid.'])->withInput();
+        }
+
+        $imageName = (string) \Illuminate\Support\Str::uuid() . '.jpg';
+        $directory = storage_path('app/private/guest_photos');
+        if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+            throw new \RuntimeException('Unable to create private guest photo directory.');
+        }
+        if (file_put_contents($directory . DIRECTORY_SEPARATOR . $imageName, $image, LOCK_EX) === false) {
+            throw new \RuntimeException('Unable to store guest photo.');
+        }
+
+        try {
+            GuestBook::create([
+                'name' => $validated['name'],
+                'nope' => $validated['nope'],
+                'jenis_kelamin' => $validated['jenis_kelamin'],
+                'alamat' => $validated['alamat'],
+                'asal_instansi' => $validated['asal_instansi'],
+                'keperluan' => $validated['keperluan'],
+                'bertemu' => $validated['bertemu'],
+                'photo' => 'private/guest_photos/' . $imageName,
+            ]);
+        } catch (\Throwable $exception) {
+            @unlink($directory . DIRECTORY_SEPARATOR . $imageName);
+            throw $exception;
+        }
 
         return redirect()->back()->with('success', 'Data tamu berhasil disimpan.');
     }
