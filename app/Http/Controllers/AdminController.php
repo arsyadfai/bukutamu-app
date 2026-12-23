@@ -177,6 +177,7 @@ class AdminController extends Controller
         $guest->bertemu = $validated['bertemu'];
         $guest->keperluan = $validated['keperluan'];
 
+        $oldPhotoPath = $guest->photo;
         $newPhotoPath = null;
         if ($request->hasFile('photo')) {
             $newPhotoName = (string) \\Illuminate\\Support\\Str::uuid() . '.jpg';
@@ -199,9 +200,8 @@ class AdminController extends Controller
         }
 
         // Remove the old image only after the database update succeeds.
-        if ($newPhotoPath && $guest->getOriginal('photo') !== $newPhotoPath) {
-            $oldPhotoPath = $guest->getOriginal('photo');
-            if ($oldPhotoPath && str_starts_with($oldPhotoPath, 'private/')) {
+        if ($newPhotoPath && $oldPhotoPath && $oldPhotoPath !== $newPhotoPath) {
+            if (str_starts_with($oldPhotoPath, 'private/')) {
                 \\Illuminate\\Support\\Facades\\Storage::disk('local')->delete($oldPhotoPath);
             } elseif ($oldPhotoPath && is_file(public_path($oldPhotoPath))) {
                 @unlink(public_path($oldPhotoPath));
