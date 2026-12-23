@@ -36,7 +36,7 @@ class LoginController extends Controller
         // Mencoba login
         $credentials = $request->only('email', 'password');
         if (Auth::attempt($credentials)) {
-            // Jika login berhasil, redirect ke halaman form buku tamu dengan notifikasi sukses
+            $request->session()->regenerate();
             return redirect()->route('guestbook.index')->with('success', 'Login berhasil!');
         }
 
@@ -47,7 +47,9 @@ class LoginController extends Controller
     // Logout
     public function logout(Request $request)
     {
-        Auth::logout(); // Proses logout
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
 
         // Menghapus sesi dan menambahkan header untuk mencegah cache
         $response = redirect()->route('home')->with('success', 'Anda telah logout.');
